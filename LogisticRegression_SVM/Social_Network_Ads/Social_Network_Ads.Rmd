@@ -1,0 +1,1051 @@
+---
+title: "Social_network"
+author: "Ngoc Tram"
+date: "2026-02-16"
+output: 
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    highlight: tango
+    latex_engine: xelatex
+  html_document:
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+    theme: flatly
+    highlight: tango
+    code_folding: show
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Introduction
+
+## Dataset Overview
+
+This dataset contains information collected from social network advertisements. The primary objective is to analyze customer behavior and predict whether a specific user will purchase a newly launched SUV based on their demographic characteristics and financial profile.
+
+*Tập dữ liệu này chứa thông tin được thu thập từ các quảng cáo trên mạng xã hội. Mục tiêu chính là phân tích hành vi khách hàng và dự đoán xem một người dùng cụ thể có mua chiếc SUV mới ra mắt hay không dựa trên các đặc điểm nhân khẩu học và hồ sơ tài chính của họ.*
+
+Link: <https://www.kaggle.com/code/ritesaluja/logistic-regression>
+
+## Variable Dictionary
+
+-   `User ID`: Unique identifier for each customer (Categorical / Identifier) / *Mã định danh duy nhất cho từng khách hàng (dạng Categorical / Identifier).*
+
+-   `Gender`: Biological sex of the customer (Male or Female) (Categorical) / *Giới tính sinh học của khách hàng (Male hoặc Female) (dạng Categorical).*
+
+-   `Age`: Age of the customer in years (Numerical / Continuous) / *Tuổi của khách hàng tính theo năm (dạng Numerical / Continuous).*
+
+-   `EstimatedSalary`: Estimated annual salary of the customer in USD (Numerical / Continuous) / *Mức lương hàng năm ước tính của khách hàng tính bằng USD (dạng Numerical / Continuous).*
+
+-   `Purchased`: Target variable indicating whether the customer purchased the SUV (0 = No, 1 = Yes) (Binary Categorical) / *Biến mục tiêu biểu thị việc khách hàng có mua xe SUV hay không (0 = No, 1 = Yes) (dạng Binary Categorical).*
+
+## Analytical objectives
+
+-   Explore demographic patterns influencing purchase decisions.
+
+-   Develop a predictive classification model using Logistic Regression (and comparative Machine Learning algorithms).
+
+-   Quantify the impact of age and income on the likelihood of purchasing an SUV.
+
+-   *Khám phá các quy luật nhân khẩu học ảnh hưởng đến quyết định mua hàng.*
+
+-   *Xây dựng một mô hình phân loại dự đoán bằng cách sử dụng logistic regression (và các thuật toán machine learning đối sánh).*
+
+-   *Đo lường mức độ tác động của độ tuổi và thu nhập lên xác suất mua một chiếc SUV.*
+
+# Data cleaning and inspection
+
+```{r}
+library(tidyverse)  
+library(skimr)
+library(dplyr)
+library(ggplot2)
+library(car)
+library(patchwork)
+library(knitr)
+library(caret)
+library(pROC)
+library(e1071)
+library(caret)
+
+
+```
+
+```{r}
+df <- read.csv("Social_Network_Ads.csv", stringsAsFactors = FALSE)
+
+head(df)
+```
+
+```{r}
+glimpse(df)
+```
+
+## Missing and duplicate values
+
+```{r}
+sum(is.na(df))
+
+sum(duplicated((df)))
+```
+
+The dataset is complete and well-structured, with no missing values (0 NA) and no duplicate records detected across all 400 observations.
+
+*Tập dữ liệu hoàn chỉnh và có cấu trúc tốt, không có giá trị bị thiếu (0 NA) và không phát hiện bản ghi trùng lặp nào trên toàn bộ 400 quan sát.*
+
+## Type casting
+
+```{r}
+# Remove identifier column and cast categorical variables to factors
+df <- df %>%
+  dplyr::select(-User.ID) %>%
+  mutate(
+    Gender = factor(Gender, levels = c("Male", "Female")),
+    Purchased = factor(Purchased, levels = c(0, 1), labels = c("No", "Yes"))
+  )
+```
+
+-   Dropping `User ID`: `User ID` is an arbitrary numerical identifier. It carries zero statistical significance and contains no predictive signal. Retaining it would introduce noise or risk accidental overfitting if the model tries to learn spurious correlations between sequential IDs and the target variable.
+
+-   Casting `Gender` to Factor: `Gender` is a qualitative categorical feature with two discrete levels (`Male` and `Female`). Encoding it as a factor allows statistical functions like `glm()` to automatically handle dummy coding (creating reference levels) for regression.
+
+-   Casting `Purchased` to Factor: `Purchased` represents the binary outcome (`0 = No`, `1 = Yes`). Converting it to a factor with meaningful labels ensures classification functions, confusion matrices, and ROC metrics interpret it as a discrete classification task rather than a continuous numeric target.
+
+-   *Loại bỏ User ID: User ID là một mã định danh số mang tính tùy biến. Nó hoàn toàn không có ý nghĩa thống kê và không chứa tín hiệu dự đoán nào. Việc giữ lại nó sẽ tạo ra nhiễu hoặc có nguy cơ gây overfitting ngoài ý muốn nếu mô hình cố gắng học các tương quan giả tạo giữa các chuỗi ID liên tiếp và biến mục tiêu.*
+
+-   *Chuyển đổi kiểu dữ liệu của Gender sang factor: Gender là một đặc trưng phân loại định tính với hai mức rời rạc (male và female). Việc mã hóa nó dưới dạng factor cho phép các hàm thống kê như glm() tự động xử lý kỹ thuật dummy coding (tạo các mức tham chiếu) phục vụ cho hồi quy.*
+
+-   *Chuyển đổi kiểu dữ liệu của Purchased sang factor: Purchased đại diện cho kết quả nhị phân (0 = no, 1 = yes). Việc chuyển đổi nó thành factor với các nhãn có ý nghĩa đảm bảo các hàm phân loại, ma trận nhầm lẫn (confusion matrix), và các chỉ số ROC hiểu chính xác đây là một bài toán phân loại rời rạc thay vì một biến mục tiêu số liên tục.*
+
+# Descriptive statistics
+
+## Outliers
+
+```{r}
+# Boxplot for Age
+p1 <- ggplot(df, aes(y = Age)) +
+  geom_boxplot(fill = "#3498db", alpha = 0.7, outlier.color = "red") +
+  labs(title = "Boxplot of Age", y = "Age (Years)") +
+  theme_minimal()
+
+# Boxplot for EstimatedSalary
+p2 <- ggplot(df, aes(y = EstimatedSalary)) +
+  geom_boxplot(fill = "#2ecc71", alpha = 0.7, outlier.color = "red") +
+  labs(title = "Boxplot of Estimated Salary", y = "Estimated Salary (USD)") +
+  theme_minimal()
+
+p1 + p2
+```
+
+-   Both boxplots show clean distributions with all observations falling strictly within the $1.5 \times \text{IQR}$ fences (no isolated points beyond whiskers).
+
+-   `Age` (18–60 years) and `EstimatedSalary` (\$15k–\$150k) contain zero statistical outliers, confirming the data is natural, consistent, and ready for model training without transformation or removal.
+
+-   *Cả hai biểu đồ boxplot đều thể hiện sự phân phối dữ liệu rõ ràng với toàn bộ các điểm quan sát nằm hoàn toàn bên trong các mốc 1.5 \* IQR (không có điểm cô lập nào vượt ngoài các đường râu).*
+
+-   *Độ tuổi (18–60 tuổi) và mức lương ước tính (15k–150k USD) hoàn toàn không có điểm ngoại lai nào về mặt thống kê, xác nhận rằng dữ liệu mang tính tự nhiên, nhất quán và sẵn sàng cho việc huấn luyện mô hình mà không cần phải biến đổi hay loại bỏ dữ liệu.*
+
+## Descriptive statistics
+
+```{r}
+summary(df)
+```
+
+-   **`Gender`:** The sample of 400 individuals is nearly equally split between females (204, 51.0%) and males (196, 49.0%), ensuring a balanced representation without demographic gender bias.
+
+-   **`Age`:** Ages range from 18 to 60 years with a mean of 37.66 and a median of 37.00. The middle 50% of users fall between 29.75 ($Q_1$) and 46.00 ($Q_3$) years, indicating a symmetric, centrally clustered working-age group.
+
+-   **`EstimatedSalary`:** Annual compensation spans from \$15,000 to \$150,000. The mean (\$69,742) aligns closely with the median (\$70,000), with 50% of the sample earning between \$43,000 ($Q_1$) and \$88,000 ($Q_3$).
+
+-   **`Purchased`:** The target variable shows 257 non-buyers (64.25%) versus 143 buyers (35.75%), displaying a moderate class imbalance typical for conversion and consumer purchase data.
+
+-   *Gender: Mẫu gồm 400 cá nhân được phân chia gần như đồng đều giữa nữ (204, 51.0%) và nam (196, 49.0%), đảm bảo tính đại diện cân bằng và không bị lệch về mặt nhân khẩu học giới tính.*
+
+-   *Age: Độ tuổi dao động từ 18 đến 60 tuổi với giá trị trung bình là 37.66 và trung vị là 37.00. Nhóm 50% người dùng ở giữa nằm trong khoảng từ 29.75 (Q1) đến 46.00 (Q3) tuổi, cho thấy một nhóm độ tuổi lao động có sự phân bố đối xứng và tập trung quanh giá trị trung tâm.*
+
+-   *EstimatedSalary: Mức thu nhập hàng năm trải dài từ 15,000 USD đến 150,000 USD. Giá trị trung bình (69,742 USD) gần như tương đồng với trung vị (70,000 USD), với 50% mẫu có mức thu nhập nằm trong khoảng từ 43,000 USD (Q1) đến 88,000 USD (Q3).*
+
+-   *Purchased: Biến mục tiêu cho thấy có 257 người không mua (64.25%) so với 143 người mua (35.75%), thể hiện sự mất cân bằng phân lớp ở mức độ vừa phải thường thấy trong dữ liệu chuyển đổi và hành vi mua sắm của người tiêu dùng.*
+
+**Distribution Plots of Age and Estimated Salary**
+
+```{r}
+# Histogram with Density Curve for Age
+p_age <- ggplot(df, aes(x = Age)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 15, fill = "#3498db", color = "white", alpha = 0.7) +
+  geom_density(color = "#1d6fa5", linewidth = 1) +
+  labs(
+    title = "Distribution of Age",
+    x = "Age (Years)",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+# Histogram with Density Curve for EstimatedSalary
+p_salary <- ggplot(df, aes(x = EstimatedSalary)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 15, fill = "#2ecc71", color = "white", alpha = 0.7) +
+  geom_density(color = "#1e8449", linewidth = 1) +
+  scale_x_continuous(labels = scales::dollar_format()) +
+  labs(
+    title = "Distribution of Estimated Salary",
+    x = "Estimated Salary (USD)",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+p_age + p_salary
+```
+
+-   **`Age`** Distribution: Displays an approximately bell-shaped, moderately symmetric distribution centered at 35–40 years
+
+-   **`EstimatedSalary`** Distribution: Exhibits a moderately right-skewed and bimodal distribution, with a high concentration below \$90,000 and a secondary plateau around \$120,000–\$150,000, deviating from strict normality.
+
+-   *Phân phối độ tuổi: Thể hiện dạng phân phối gần như hình chuông, tương đối đối xứng và tập trung quanh khoảng 35–40 tuổi.*
+
+-   *Phân phối mức lương ước tính: Thể hiện dạng phân phối hơi lệch phải và có hai đỉnh, tập trung cao ở mức dưới 90,000 USD cùng một khoảng ổn định thứ hai quanh mức 120,000–150,000 USD, không hoàn toàn tuân theo phân phối chuẩn.*
+
+## Distribution and relationships between variables
+
+**Purchased vs EstimatedSalary**
+
+```{r}
+ggplot(df, aes(x = Purchased, y = EstimatedSalary, fill = Purchased)) +
+  geom_boxplot(alpha = 0.7, width = 0.5, outlier.color = "red", outlier.size = 2) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "darkblue") +
+  scale_fill_manual(values = c("No" = "#e74c3c", "Yes" = "#2ecc71")) +
+  scale_y_continuous(labels = scales::dollar_format()) +
+  labs(
+    title = "Purchased vs EstimatedSalary",
+    x = "Purchased SUV",
+    y = "Estimated Annual Salary (USD)",
+    caption = "Blue diamond indicates the mean value"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+-   The boxplot illustrates a clear difference in estimated annual salary between individuals who purchased the SUV and those who did not.
+
+-   Customers in the Yes group exhibit a noticeably higher median salary (around 90,000 USD) and mean salary (represented by the blue diamond near 86,300 USD), with the central 50% of incomes spanning broadly from approximately 41,000 USD to over 122,000 USD.
+
+-   Conversely, the No group displays a lower median salary of roughly 61,000 USD (mean around 60,500 USD), with the majority of individuals concentrated within a narrower salary bracket between 44,000 USD and 77,000 USD.
+
+-   A few high-income observations (around 134,000 USD to 141,000 USD) appear as red outlier points in the non-buyer category, representing individuals with high earnings who nonetheless chose not to purchase. Overall, estimated salary shows a strong positive relationship with the purchase decision.
+
+-   *Biểu đồ boxplot minh họa sự khác biệt rõ ràng về mức lương hàng năm ước tính giữa những cá nhân đã mua xe SUV và những người không mua.*
+
+-   *Khách hàng trong nhóm yes thể hiện mức lương trung vị cao hơn rõ rệt (khoảng 90,000 USD) và lương trung bình (được thể hiện bằng hình thoi màu xanh lam gần mức 86,300 USD), với 50% mức thu nhập ở giữa trải rộng từ khoảng 41,000 USD đến hơn 122,000 USD.*
+
+-   *Ngược lại, nhóm no hiển thị mức lương trung vị thấp hơn, vào khoảng 61,000 USD (trung bình khoảng 60,500 USD), với phần lớn cá nhân tập trung trong khung lương hẹp hơn từ 44,000 USD đến 77,000 USD.*
+
+-   *Một vài quan sát có thu nhập cao (khoảng 134,000 USD đến 141,000 USD) xuất hiện dưới dạng các điểm ngoại lai màu đỏ trong nhóm người không mua, đại diện cho những cá nhân có thu nhập cao nhưng vẫn quyết định không mua. Nhìn chung, mức lương ước tính cho thấy mối quan hệ đồng biến mạnh mẽ với quyết định mua hàng.*
+
+**Purchased vs Age and Salary**
+
+```{r}
+ggplot(df, aes(x = Age, y = EstimatedSalary, color = Purchased)) +
+  geom_point(alpha = 0.8, size = 2.5) +
+  scale_color_manual(values = c("No" = "#e74c3c", "Yes" = "#2ecc71")) +
+  scale_y_continuous(labels = scales::dollar_format()) +
+  labs(
+    title = "Purchased vs Age and Salary",
+    x = "Age (Years)",
+    y = "Estimated Salary (USD)",
+    color = "Purchased SUV"
+  ) +
+  theme_minimal()
+```
+
+-   The scatter plot demonstrates a clear decision boundary and distinct customer segmentation based on age and estimated salary.
+
+-   Non-buyers (red points) are heavily concentrated in the lower-left region, corresponding to younger individuals (under 40–45 years) with low to moderate income levels (below 90,000 USD).
+
+-   Buyers (green points) distinctly occupy two main segments: individuals over 45–50 years across almost all salary ranges, and younger individuals (under 45 years) with high salaries (exceeding 90,000 USD to 100,000 USD).
+
+-   This clear separation suggests that both age and salary have strong predictive power, and a classification model will likely achieve high accuracy in separating the two classes.
+
+-   *Biểu đồ phân tán thể hiện một ranh giới quyết định rõ ràng và sự phân khúc khách hàng khác biệt dựa trên độ tuổi và mức lương ước tính.*
+
+-   *Những người không mua (các điểm màu đỏ) tập trung chủ yếu ở khu vực phía dưới bên trái, tương ứng với những cá nhân trẻ tuổi hơn (dưới 40–45 tuổi) có mức thu nhập từ thấp đến trung bình (dưới 90,000 USD).*
+
+-   *Những người mua (các điểm màu xanh lá) chiếm giữ hai phân khúc chính một cách rõ rệt: những cá nhân trên 45–50 tuổi ở hầu hết các mức lương, và những cá nhân trẻ tuổi hơn (dưới 45 tuổi) có mức lương cao (vượt quá 90,000 USD đến 100,000 USD).*
+
+-   *Sự phân tách rõ ràng này cho thấy cả độ tuổi và mức lương đều có khả năng dự đoán mạnh mẽ, và một mô hình phân loại nhiều khả năng sẽ đạt được độ chính xác cao trong việc phân tách hai lớp này.*
+
+**Purchased vs Gender**
+
+```{r}
+# Calculate counts and percentages within each Gender group
+gender_summary <- df %>%
+  group_by(Gender, Purchased) %>%
+  summarise(Count = n(), .groups = "drop") %>%
+  group_by(Gender) %>%
+  mutate(
+    Total = sum(Count),
+    Percent = Count / Total,
+    Label = paste0(Count, "\n(", scales::percent(Percent, accuracy = 0.1), ")")
+  )
+
+# Plot grouped bar chart with labels
+ggplot(gender_summary, aes(x = Gender, y = Count, fill = Purchased)) +
+  geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7, alpha = 0.85) +
+  geom_text(
+    aes(label = Label),
+    position = position_dodge(width = 0.8),
+    vjust = -0.3,
+    size = 3.8,
+    lineheight = 0.9
+  ) +
+  scale_fill_manual(values = c("No" = "#e74c3c", "Yes" = "#2ecc71")) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Purchased vs Gender",
+    x = "Gender",
+    y = "Customer Count",
+    fill = "Purchased SUV"
+  ) +
+  theme_minimal()
+```
+
+-   For male customers, 130 individuals (66.3%) did not purchase the SUV, while 66 individuals (33.7%) made a purchase.
+
+-   For female customers, 127 individuals (62.3%) did not purchase, whereas 77 individuals (37.7%) purchased the SUV.
+
+-   The purchase rate is slightly higher among females compared to males by 4.0 percentage points. However, both groups follow a similar pattern where non-buyers make up the majority (over 60%).
+
+-   Since both Gender and Purchased are categorical variables and all expected cell frequencies substantially exceed the minimum threshold of 5 (with a total sample size of 400), the Chi-Square Test of Independence is proposed to examine whether a statistically significant association exists between gender and SUV purchasing decisions.
+
+-   *Đối với khách hàng nam, có 130 cá nhân (66.3%) không mua xe SUV, trong khi 66 cá nhân (33.7%) đã thực hiện việc mua hàng.*
+-   *Đối với khách hàng nữ, có 127 cá nhân (62.3%) không mua, trong khi 77 cá nhân (37.7%) đã mua xe SUV.*
+-   *Tỷ lệ mua hàng ở nữ giới cao hơn một chút so với nam giới khoảng 4.0 điểm phần trăm. Tuy nhiên, cả hai nhóm đều tuân theo một quy luật tương tự khi những người không mua chiếm phần lớn (hơn 60%).*
+-   *Vì cả gender và purchased đều là các biến phân loại và tất cả tần số kỳ vọng trong các ô đều vượt xa ngưỡng tối thiểu là 5 (với tổng kích thước mẫu là 400), kiểm định chi-square về tính độc lập được đề xuất để xem xét liệu có tồn tại mối liên hệ có ý nghĩa thống kê giữa giới tính và quyết định mua xe SUV hay không.*
+
+# Assumption testing
+
+## Multicollinearity
+
+```{r}
+
+
+# Fit the logistic regression model
+logit_model <- glm(Purchased ~ Age + EstimatedSalary + Gender, data = df, family = binomial)
+
+# Compute VIF values
+vif_values <- vif(logit_model)
+vif_df <- data.frame(
+  Variable = names(vif_values),
+  VIF = round(vif_values, 4)
+)
+
+kable(vif_df, caption = "Variance Inflation Factor (VIF) Results")
+```
+
+Since all VIF scores are very close to 1.0, there is no evidence of multicollinearity among the predictor variables. This confirms that each independent variable provides unique, non-redundant information to the model, ensuring stable and reliable estimation of the logistic regression coefficients.
+
+*Vì tất cả các chỉ số VIF đều rất gần 1.0, không có bằng chứng nào về hiện tượng đa cộng tuyến giữa các biến dự đoán. Điều này xác nhận rằng mỗi biến độc lập đều cung cấp thông tin duy nhất, không bị dư thừa cho mô hình, đảm bảo việc ước lượng các hệ số hồi quy logistic regression diễn ra ổn định và đáng tin cậy.*
+
+## Linearity of the Logit (Log-Odds)
+
+```{r}
+# Fit model to get predicted probabilities
+model <- glm(Purchased ~ Age + EstimatedSalary + Gender, data = df, family = binomial)
+probabilities <- predict(model, type = "response")
+
+# Compute log-odds (logit)
+mydata <- df %>%
+  dplyr::select(Age, EstimatedSalary) %>%
+  mutate(logit = log(probabilities / (1 - probabilities))) %>%
+  pivot_longer(cols = c("Age", "EstimatedSalary"), names_to = "predictors", values_to = "predictor_value")
+
+# Visual plot
+ggplot(mydata, aes(x = predictor_value, y = logit)) +
+  geom_point(alpha = 0.5, size = 1.8, color = "#3498db") +
+  geom_smooth(method = "loess", color = "#e74c3c", se = FALSE, linewidth = 1) +
+  geom_smooth(method = "lm", color = "#2c3e50", linetype = "dashed", se = FALSE, linewidth = 0.8) +
+  facet_wrap(~ predictors, scales = "free_x") +
+  labs(
+    title = "Linearity Check: Predictors vs. Logit (Log-Odds)",
+    subtitle = "Dashed line: Linear fit | Solid red line: Loess smoothed curve",
+    x = "Predictor Value",
+    y = "Logit (Log-Odds)"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+
+
+# Ensure numeric target 0/1 for car::boxTidwell
+df_numeric <- df %>%
+  mutate(Purchased_num = ifelse(Purchased == "Yes", 1, 0))
+
+# Run Box-Tidwell test
+boxTidwell(Purchased_num ~ Age + EstimatedSalary, data = df_numeric)
+```
+
+Visual Inspection:
+
+-   Age: The loess curve (red solid line) strictly overlaps with the linear reference line (black dashed line) from age 18 to 60. This indicates an almost perfect linear relationship with the log-odds.
+
+-   EstimatedSalary: The loess curve shows an S-shaped inflection, rising steeply at the beginning (\< 40,000 USD), flattening out in the middle range (40,000 to 80,000 USD), and continuing to rise at higher income levels (\> 80,000 USD). This reflects non-linear behavior relative to the log-odds.
+
+Box-Tidwell Hypothesis Testing:
+
+-   Null Hypothesis ($H_0$): The continuous independent variable has a linear relationship with the log-odds of the outcome (the power transformation parameter $\lambda = 1$, or the coefficient of the interaction term $X \ln(X)$ equals 0).
+
+-   Alternative Hypothesis ($H_1$): The continuous independent variable does not have a linear relationship with the log-odds (the power transformation parameter $\lambda \neq 1$, or the coefficient of the interaction term $X \ln(X) \neq 0$).
+
+-   Statistical Decision: Since $p = 0.000633$ for `Age` and $p = 4.106 \times 10^{-15}$ for `EstimatedSalary` (both $< 0.05$), we reject $H_0$ and conclude that there is statistically significant evidence of non-linearity with the log-odds.
+
+*Kiểm tra trực quan:*
+
+-    *Age: Đường cong loess (đường liền màu đỏ) gần như trùng khớp hoàn toàn với đường tham chiếu tuyến tính (đường nét đứt màu đen) từ độ tuổi 18 đến 60. Điều này cho thấy mối quan hệ tuyến tính gần như hoàn hảo với log-odds.*
+
+-   *EstimatedSalary: Đường cong loess thể hiện một điểm uốn hình chữ S, tăng mạnh ở đoạn đầu (dưới 40,000 USD), đi ngang ở khoảng giữa (40,000 đến 80,000 USD), và tiếp tục tăng ở các mức thu nhập cao hơn (trên 80,000 USD). Điều này phản ánh hành vi phi tuyến tính đối với log-odds.*
+
+*Kiểm định giả thuyết Box-Tidwell:*
+
+-   *Giả thuyết không (H0): Biến độc lập liên tục có mối quan hệ tuyến tính với log-odds của biến kết quả (tham số biến đổi lũy thừa lambda = 1, hoặc hệ số của số hạng tương tác X ln(X) bằng 0).*
+
+-   *Giả thuyết đối (H1): Biến độc lập liên tục không có mối quan hệ tuyến tính với log-odds (tham số biến đổi lũy thừa lambda != 1, hoặc hệ số của số hạng tương tác X \* ln(X) != 0).*
+
+-   *Quyết định thống kê: Vì p = 0.000633 đối với Age và p = 4.106 \* 10\^-15 đối với EstimatedSalary (cả hai đều nhỏ hơn 0.05), tôi bác bỏ H0 và kết luận rằng có bằng chứng mang ý nghĩa thống kê về tính phi tuyến tính đối với log-odds.*
+
+# Logarithmic transformation
+
+-   A logarithmic transformation is a non-linear mathematical operation that replaces a variable $X$ with its natural logarithm $\ln(X)$ (where $X > 0$). In statistical modeling, it is a monotonic transformation that preserves the original ordering of observations while altering the scale and spacing between values.
+
+-   Correcting Non-Linearity in Log-Odds: When a continuous predictor exhibits a non-linear or curved relationship with the log-odds (as indicated by visual checks and the Box-Tidwell test), applying a log transformation helps linearize relationships characterized by diminishing marginal effects.
+
+-   *Phép biến đổi logarit là một phép toán phi tuyến tính thay thế một biến X bằng logarit tự nhiên của nó ln(X) (với điều kiện X \> 0). Trong mô hình hóa thống kê, đây là một phép biến đổi đơn điệu giúp bảo toàn thứ tự ban đầu của các quan sát trong khi thay đổi tỷ lệ và khoảng cách giữa các giá trị.*
+
+-   *Hiệu chỉnh tính phi tuyến tính đối với log-odds: Khi một biến dự đoán liên tục thể hiện mối quan hệ phi tuyến tính hoặc dạng đường cong với log-odds (như đã chỉ ra qua kiểm tra trực quan và kiểm định Box-Tidwell), việc áp dụng phép biến đổi logarit giúp tuyến tính hóa các mối quan hệ có đặc trưng là hiệu ứng cận biên giảm dần.*
+
+```{r}
+# Create log-transformed salary variable
+df_transformed <- df %>%
+  mutate(
+    log_Salary = log(EstimatedSalary),
+    Purchased_num = ifelse(Purchased == "Yes", 1, 0)
+  )
+
+# Fit new logistic regression model
+model_log <- glm(Purchased_num ~ Age + log_Salary + Gender, data = df_transformed, family = binomial)
+
+```
+
+**Visulization and testting**
+
+```{r}
+prob_log <- predict(model_log, type = "response")
+
+df_plot <- df_transformed %>%
+  dplyr::select(Age, log_Salary) %>%
+  mutate(logit = log(prob_log / (1 - prob_log))) %>%
+  pivot_longer(cols = c("Age", "log_Salary"), names_to = "predictors", values_to = "predictor_value")
+
+ggplot(df_plot, aes(x = predictor_value, y = logit)) +
+  geom_point(alpha = 0.5, size = 1.8, color = "#3498db") +
+  geom_smooth(method = "loess", color = "#e74c3c", se = FALSE, linewidth = 1) +
+  geom_smooth(method = "lm", color = "#2c3e50", linetype = "dashed", se = FALSE, linewidth = 0.8) +
+  facet_wrap(~ predictors, scales = "free_x") +
+  labs(
+    title = "Linearity Check After Log-Transformation of Salary",
+    subtitle = "Dashed line: Linear fit | Solid red line: Loess smoothed curve",
+    x = "Predictor Value",
+    y = "Logit (Log-Odds)"
+  ) +
+  theme_minimal() 
+```
+
+```{r}
+# Statistical check via interaction term with log
+df_bt_log <- df_transformed %>%
+  mutate(
+    Age_int = Age * log(Age),
+    Salary_int = log_Salary * log(log_Salary)
+  )
+
+bt_model_log <- glm(
+  Purchased_num ~ Age + log_Salary + Gender + Age_int + Salary_int,
+  data = df_bt_log,
+  family = binomial
+)
+
+# Extract summary results for interaction terms
+bt_summary_log <- summary(bt_model_log)$coefficients
+bt_results_log <- as.data.frame(bt_summary_log[c("Age_int", "Salary_int"), c("Estimate", "Std. Error", "z value", "Pr(>|z|)")])
+colnames(bt_results_log) <- c("Estimate", "Std_Error", "z_value", "p_value")
+
+kable(bt_results_log, caption = "Box-Tidwell Test After Log Transformation")
+```
+
+-   Age: The loess curve (red solid line) tracks the linear reference line (black dashed line) across the entire range with high fidelity, demonstrating strong linearity with the log-odds.
+
+-   log_Salary: Despite the logarithmic transformation, the loess curve maintains a pronounced cubic/S-shaped trajectory. It increases steeply at lower values, plateaus across the intermediate range (approximately log-salary 10.5 to 11.5), and surges upward again at higher levels.
+
+-   The log transformation failed to linearize the salary–logit relationship because the empirical pattern reflects a multi-phase or threshold response rather than simple monotonic concavity. Consequently, monotonic transformations like $\ln(X)$ are insufficient to fulfill the linearity-in-logit assumption for salary, highlighting the necessity of polynomial terms, natural splines, or non-linear tree-based models.
+
+-   Statistical Hypotheses for Box-Tidwell Test:
+
+    -   Null Hypothesis ($H_0$): The predictor variable has a linear relationship with the log-odds (the coefficient of the interaction term with its natural log equals zero, $\beta_{\text{interaction}} = 0$).
+
+    -   Alternative Hypothesis ($H_1$): The predictor variable does not have a linear relationship with the log-odds (the coefficient of the interaction term with its natural log is statistically different from zero, $\beta_{\text{interaction}} \neq 0$).
+
+-   Results Evaluation:
+
+    -   Age (`Age_int`): With an estimate of $-0.0204$, $z = -0.100$, and $p = 0.9200 > 0.05$, we fail to reject $H_0$. Age satisfies the linearity-in-logit assumption.
+
+    -   Salary (`Salary_int`): With an estimate of $85.7574$, $z = 7.012$, and $p < 0.0001$, we strongly reject $H_0$. Despite the log transformation, non-linearity in the logit persists.
+
+-   *Age: Đường cong loess (đường liền màu đỏ) bám sát đường tham chiếu tuyến tính (đường nét đứt màu đen) trên toàn bộ dải giá trị với độ chuẩn xác cao, thể hiện tính tuyến tính mạnh mẽ với log-odds.*
+-   *log_Salary: Mặc dù đã áp dụng phép biến đổi logarit, đường cong loess vẫn duy trì một quỹ đạo hình chữ S/bậc ba rõ rệt. Nó tăng dốc ở các giá trị thấp, đi ngang qua khoảng trung gian (khoảng log-salary từ 10.5 đến 11.5), và tăng vọt trở lại ở các mức cao hơn.*
+-   *Phép biến đổi logarit không thể tuyến tính hóa mối quan hệ giữa salary và logit vì quy luật thực nghiệm phản ánh một phản ứng đa giai đoạn hoặc theo ngưỡng thay vì một dạng hàm lõm đơn điệu đơn thuần. Do đó, các phép biến đổi đơn điệu như ln(X) là không đủ để đáp ứng giả định tuyến tính theo logit cho biến salary, nhấn mạnh sự cần thiết của các số hạng đa thức, natural splines, hoặc các mô hình phi tuyến tính dựa trên cây quyết định.*
+-   *Giả thuyết thống kê cho kiểm định Box-Tidwell:*
+    -   *Giả thuyết không (*$H_0$*): Biến dự đoán có mối quan hệ tuyến tính với log-odds (hệ số của số hạng tương tác với logarit tự nhiên của nó bằng không,* $\beta_{\text{interaction}} = 0$*).*
+    -   *Giả thuyết đối (*$H_1$*): Biến dự đoán không có mối quan hệ tuyến tính với log-odds (hệ số của số hạng tương tác với logarit tự nhiên của nó khác không có ý nghĩa thống kê,* $\beta_{\text{interaction}} \neq 0$*).*
+-   *Đánh giá kết quả:*
+    -   *Age (Age_int): Với giá trị ước lượng là* $-0.0204$*,* $z = -0.100$*, và* $p = 0.9200 > 0.05$*, tôi chưa có cơ sở bác bỏ* $H_0$*. Biến Age thỏa mãn giả định tuyến tính theo logit.*
+    -    *Salary (Salary_int): Với giá trị ước lượng là* $85.7574$*,* $z = 7.012$*, và* $p < 0.0001$*, tôi bác bỏ mạnh mẽ* $H_0$*. Mặc dù đã áp dụng phép biến đổi logarit, tính phi tuyến tính đối với logit vẫn tiếp tục tồn tại.*
+
+# Data discretization for EstimatedSalary
+
+To address the non-linear relationship between Estimated Salary and the log-odds while enhancing business interpretability, the continuous salary variable was discretized into three distinct market-behavioral tiers based on empirical conversion patterns observed in the exploratory data analysis:
+
+-   Low Income (\< \$45,000): Serves as the reference baseline group. Individuals in this bracket exhibit a near-zero baseline probability of purchasing an SUV, reflecting a strong financial barrier to entry.
+
+-   Medium Income (\$45,000 – \$90,000): Captures the middle-income segment where purchasing behavior transitions moderately and is heavily mediated by age rather than salary alone.
+
+-   High Income (\> \$90,000): Represents the affluent customer segment characterized by a sharp surge in conversion rates across virtually all age demographics.
+
+By transforming the continuous predictor into these discrete categorical levels, the model entirely bypasses the strict linearity-in-the-logit assumption, avoids potential overfitting from higher-order polynomials, and provides actionable odds ratios for targeted marketing strategies.
+
+*Để giải quyết mối quan hệ phi tuyến tính giữa mức lương ước tính và log-odds đồng thời tăng cường khả năng diễn giải cho doanh nghiệp, biến lương liên tục đã được rời rạc hóa thành ba phân khúc hành vi thị trường riêng biệt dựa trên các quy luật chuyển đổi thực nghiệm quan sát được trong quá trình phân tích khám phá dữ liệu:*
+
+-   *Thu nhập thấp (dưới 45,000 USD): Đóng vai trò là nhóm cơ sở tham chiếu. Các cá nhân trong khung này thể hiện xác suất cơ sở gần như bằng không trong việc mua xe SUV, phản ánh một rào cản tài chính lớn khi gia nhập thị trường.*
+-   *Thu nhập trung bình (45,000 – 90,000 USD): Ghi nhận phân khúc thu nhập tầm trung nơi hành vi mua sắm chuyển dịch ở mức vừa phải và chịu sự chi phối mạnh mẽ bởi độ tuổi thay vì chỉ riêng mức lương.*
+-   *Thu nhập cao (trên 90,000 USD): Đại diện cho phân khúc khách hàng giàu có với đặc trưng là tỷ lệ chuyển đổi tăng vọt ở hầu hết mọi nhóm nhân khẩu học độ tuổi.*
+
+*Bằng cách chuyển đổi biến dự đoán liên tục thành các cấp phân loại rời rạc này, mô hình hoàn toàn bỏ qua giả định khắt khe về tính tuyến tính theo logit, tránh nguy cơ overfitting tiềm ẩn từ các hàm đa thức bậc cao, và cung cấp các tỷ số chênh (odds ratios) mang tính thực tiễn cao cho các chiến lược tiếp thị mục tiêu.*
+
+```{r}
+# 1. Feature Engineering: Discretize EstimatedSalary into 3 Behavioral Tiers
+df <- df %>%
+  mutate(
+    Salary_Tier = case_when(
+      EstimatedSalary < 45000 ~ "Low",
+      EstimatedSalary >= 45000 & EstimatedSalary <= 90000 ~ "Medium",
+      EstimatedSalary > 90000 ~ "High"
+    ),
+    # Set "Low" as the reference baseline category
+    Salary_Tier = factor(Salary_Tier, levels = c("Low", "Medium", "High"))
+  )
+
+# 2. Verify Distribution and Conversion Rate across Salary Tiers
+salary_tier_summary <- df %>%
+  group_by(Salary_Tier) %>%
+  summarise(
+    Total_Count = n(),
+    Purchased_Count = sum(Purchased == "Yes" | Purchased == 1),
+    Conversion_Rate = scales::percent(mean(Purchased == "Yes" | Purchased == 1), accuracy = 0.1)
+  )
+
+kable(salary_tier_summary, caption = "Conversion Rate by Salary Tier")
+
+
+```
+
+# Model training
+
+```{r}
+# 3. Fit Logistic Regression Model with Discretized Predictor
+model_tier <- glm(
+  Purchased ~ Age + Salary_Tier + Gender,
+  data = df,
+  family = binomial
+)
+
+summary(model_tier)
+
+# 4. Calculate Odds Ratios (OR) and 95% Confidence Intervals
+odds_ratios <- exp(cbind(OR = coef(model_tier), confint(model_tier)))
+kable(round(odds_ratios, 4), caption = "Odds Ratios for Discretized Logistic Regression")
+```
+
+**Overall Model Evaluation:**
+
+-   Model Fit & Deviance: The Residual Deviance drops substantially to 221.05 from a Null Deviance of 521.57 (a reduction of over 300 points on 4 degrees of freedom, $p < 0.001$), with $\text{AIC} = 231.05$. This indicates excellent explanatory power and substantial improvement over the baseline model.
+
+**Coefficient & Predictor Interpretation:**
+
+-   Age ($\beta = 0.2387, p < 2 \times 10^{-16}$): Highly statistically significant ($p < 0.001$). Holding other variables constant, each additional year of age increases the log-odds of purchasing an SUV by 0.2387 (corresponding to an odds multiplier of $e^{0.2387} \approx 1.27$ or a 27% increase in purchase odds per year).
+
+-   Salary_TierMedium ($\beta = -1.0881, p = 0.00735$): Statistically significant ($p < 0.01$). Relative to the Low-income baseline (\< \$45,000) and controlling for age, individuals in the Medium tier (\$45,000–$90,000) exhibit lower purchase log-odds ($\text{OR} = e\^{-1.0881} \approx 0.337\$). In this dataset, middle-income buyers are predominantly younger non-purchasers compared to the older low-income buyers.
+
+-   Salary_TierHigh ($\beta = 3.2708, p = 3.26 \times 10^{-9}$): Highly statistically significant ($p < 0.001$). Customers in the High-income bracket (\> \$90,000) have substantially higher log-odds of purchasing compared to the Low-income baseline. With an Odds Ratio OR = exp(3.2708) ≈ 26.33, their odds of purchasing an SUV are over 26 times higher than those in the Low-income group.
+
+-   GenderFemale ($\beta = -0.5212, p = 0.13987$): Not statistically significant ($p > 0.05$). Gender does not have an independent impact on SUV purchasing decisions when controlling for age and salary tier.
+
+**Odds Ratios Interpretation and Practical / Managerial Implications**
+
+-   Age ($\text{OR} = 1.2696$, 95% CI: $[1.2077, 1.3463]$): For every additional year of age, the odds of purchasing an SUV increase by approximately $27.0\%$ ($\text{OR} - 1 = 0.2696$), holding other variables constant. The 95% confidence interval is entirely above 1.0, confirming a statistically significant positive effect.
+
+    → *Practical Implication:* Because this effect compounds exponentially over time (a 5-year gap more than triples the odds, $1.27^5 \approx 3.3\times$), marketing budgets should be concentrated on mature demographics (typically 40+ years old) who possess accumulated capital and family-oriented transportation needs, while avoiding heavy ad spend on younger demographics where conversion rates are low.
+
+-   Salary_TierMedium ($\text{OR} = 0.3368$, 95% CI: $[0.1505, 0.7453]$): Compared to the baseline group (Low Salary), customers with a medium salary have $66.3\%$ lower odds of purchasing ($1 - 0.3368 = 0.6632$), holding age and gender constant. The confidence interval is entirely below 1.0, showing a statistically significant negative difference relative to the reference group.
+
+    →*Practical Implication:* This suggests that middle-income buyers may prioritize mid-range compact cars or experience tighter financial constraints for luxury SUV purchases compared to expected baselines; they require tailored financing solutions, flexible installment packages, or entry-level trim options to stimulate conversion.
+
+-   Salary_TierHigh ($\text{OR} = 26.3319$, 95% CI: $[9.4190, 83.1291]$): Compared to the Low Salary baseline, customers with a high salary have $26.33$ times higher odds of purchasing an SUV. This massive, statistically significant surge confirms that high income is the most decisive economic catalyst for conversion.
+
+    →*Practical Implication:* High income serves as the primary "conversion switch" for SUV sales. Dealerships should deploy direct VIP marketing pipelines, personalized test-drive appointments, premium service bundles, and high-end trim displays specifically aimed at high-earning individuals.
+
+-   GenderFemale ($\text{OR} = 0.5938$, 95% CI: $[0.2926, 1.1754]$): Compared to males (the reference category), females have approximately $40.6\%$ lower odds of purchasing. However, because the 95% confidence interval contains 1.0 ($[0.2926, 1.1754]$), this gender difference is not statistically significant at the 5% significance level.
+
+    →*Practical Implication:* Vehicle purchasing decisions are gender-neutral in this segment. Businesses should avoid segmenting promotional campaigns by gender and instead focus their marketing resources on age brackets and income qualifications.
+
+***Đánh giá tổng thể mô hình:***
+
+*Độ phù hợp của mô hình và deviance: Residual deviance giảm đáng kể xuống 221.05 từ null deviance là 521.57 (mức giảm hơn 300 điểm trên 4 bậc tự do, p \< 0.001), với AIC = 231.05. Điều này cho thấy khả năng giải thích xuất sắc và sự cải thiện đáng kể so với mô hình cơ sở.*
+
+***Diễn giải hệ số và biến dự đoán:***
+
+-   *Age (beta = 0.2387, p \< 2 \* 10\^-16): Có ý nghĩa thống kê rất cao (p \< 0.001). Giữ cố định các biến khác, mỗi năm tuổi tăng thêm làm tăng log-odds của việc mua xe SUV lên 0.2387 (tương ứng với hệ số nhân tỷ số chênh là e\^0.2387 xấp xỉ 1.27, hay tăng 27% tỷ số chênh mua hàng mỗi năm).*
+-   *Salary_TierMedium (beta = -1.0881, p = 0.00735): Có ý nghĩa thống kê (p \< 0.01). So với nhóm cơ sở thu nhập thấp (dưới 45,000 USD) và khi kiểm soát độ tuổi, các cá nhân trong phân khúc trung bình (45,000–90,000 USD) thể hiện log-odds mua hàng thấp hơn (OR = e\^-1.0881 xấp xỉ 0.337). Trong tập dữ liệu này, nhóm người mua thu nhập trung bình phần lớn là những người trẻ tuổi chưa mua hàng so với nhóm người mua thu nhập thấp lớn tuổi hơn.*
+-   *Salary_TierHigh (beta = 3.2708, p = 3.26 \* 10\^-9): Có ý nghĩa thống kê rất cao (p \< 0.001). Khách hàng trong khung thu nhập cao (trên 90,000 USD) có log-odds mua hàng cao hơn đáng kể so với nhóm cơ sở thu nhập thấp. Với tỷ số chênh OR = exp(3.2708) xấp xỉ 26.33, tỷ số chênh mua xe SUV của họ cao hơn 26 lần so với nhóm thu nhập thấp.*
+-   *GenderFemale (beta = -0.5212, p = 0.13987): Không có ý nghĩa thống kê (p \> 0.05). Giới tính không có tác động độc lập lên quyết định mua xe SUV khi kiểm soát theo độ tuổi và phân khúc lương.*
+
+***Diễn giải tỷ số chênh (odds ratios) và ý nghĩa thực tiễn / quản trị***
+
+-   *Age (OR = 1.2696, 95% CI: [1.2077, 1.3463]): Với mỗi năm tuổi tăng thêm, tỷ số chênh mua xe SUV tăng khoảng 27.0% (OR - 1 = 0.2696), giữ cố định các biến khác. Khoảng tin cậy 95% hoàn toàn nằm trên 1.0, xác nhận tác động tích cực có ý nghĩa thống kê.*
+
+    *→ Ý nghĩa thực tiễn: Vì hiệu ứng này cộng dồn theo cấp số nhân theo thời gian (khoảng cách 5 tuổi làm tăng tỷ số chênh lên hơn 3 lần, 1.27\^5 xấp xỉ 3.3 lần), ngân sách tiếp thị nên tập trung vào nhóm nhân khẩu học trưởng thành (thường là trên 40 tuổi), những người có vốn tích lũy và nhu cầu di chuyển cho gia đình, đồng thời tránh chi tiêu quảng cáo quá nhiều vào nhóm trẻ tuổi nơi tỷ lệ chuyển đổi thấp.*
+
+-   *Salary_TierMedium (OR = 0.3368, 95% CI: [0.1505, 0.7453]): So với nhóm cơ sở (thu nhập thấp), khách hàng có mức lương trung bình có tỷ số chênh mua hàng thấp hơn 66.3% (1 - 0.3368 = 0.6632), giữ cố định độ tuổi và giới tính. Khoảng tin cậy hoàn toàn nằm dưới 1.0, cho thấy sự khác biệt tiêu cực có ý nghĩa thống kê so với nhóm tham chiếu.*
+
+    *→Ý nghĩa thực tiễn: Điều này cho thấy những người mua có thu nhập trung bình có thể ưu tiên các dòng xe nhỏ gọn tầm trung hoặc gặp rào cản tài chính chặt chẽ hơn đối với việc mua xe SUV hạng sang so với mức cơ sở dự kiến; họ cần các giải pháp tài chính được thiết kế riêng, các gói trả góp linh hoạt hoặc các tùy chọn phiên bản tiêu chuẩn để kích thích chuyển đổi.*
+
+-   *Salary_TierHigh (OR = 26.3319, 95% CI: [9.4190, 83.1291]): So với nhóm cơ sở thu nhập thấp, khách hàng có mức lương cao có tỷ số chênh mua xe SUV cao gấp 26.33 lần. Sự gia tăng khổng lồ và có ý nghĩa thống kê này xác nhận rằng thu nhập cao là chất xúc tác kinh tế mang tính quyết định nhất cho chuyển đổi.*
+
+    *→Ý nghĩa thực tiễn: Thu nhập cao đóng vai trò là "công tắc chuyển đổi" chính đối với doanh số bán xe SUV. Các đại lý nên triển khai các kênh tiếp thị VIP trực tiếp, các lịch hẹn lái thử được cá nhân hóa, các gói dịch vụ cao cấp và các khu trưng bày xe bản cao cấp nhắm cụ thể vào những cá nhân có thu nhập cao.*
+
+-   *GenderFemale (OR = 0.5938, 95% CI: [0.2926, 1.1754]): So với nam giới (nhóm tham chiếu), nữ giới có tỷ số chênh mua hàng thấp hơn khoảng 40.6%. Tuy nhiên, vì khoảng tin cậy 95% chứa giá trị 1.0 ([0.2926, 1.1754]), sự khác biệt về giới tính này không có ý nghĩa thống kê ở mức ý nghĩa 5%.*
+
+    *→ Ý nghĩa thực tiễn: Quyết định mua xe mang tính trung lập về giới tính trong phân khúc này. Các doanh nghiệp nên tránh việc phân khúc các chiến dịch khuyến mãi theo giới tính và thay vào đó tập trung nguồn lực tiếp thị của họ vào các nhóm độ tuổi và điều kiện thu nhập.*
+
+# Model evaluation
+
+**In-sample evaluation (confusion matrix & ROC-AUC on the entire dataset)**
+
+1\. Theoretical definition:
+
+In-sample evaluation refers to assessing a model's predictive performance and goodness-of-fit directly on the exact dataset used to estimate its parameters. In statistical modeling, this measures how effectively the fitted logistic regression function captures the underlying data patterns without discarding sample size required for hypothesis testing.
+
+2\. Step-by-step procedure:
+
+-   Probability estimation: Compute fitted posterior probabilities $\hat{p}_i = P(Y=1 \mid X_i) = \frac{1}{1 + e^{-(\beta_0 + \sum \beta_j X_{ij})}}$ for each observation in the sample.
+
+-   Classification thresholding: Convert continuous probabilities into binary classes using a decision threshold (typically $\tau = 0.5$): $\hat{Y}_i = 1$ if $\hat{p}_i \ge 0.5$, else $\hat{Y}_i = 0$.
+
+-   Confusion matrix construction: cross-tabulate actual outcomes ($Y$) against predicted classes ($\hat{Y}$) to obtain true positives ($TP$), True negatives ($TN$), False positives ($FP$), and False negatives ($FN$).
+
+-   Discriminative separation (ROC-AUC): Plot true positive rate against false positive rate across all possible thresholds ($\tau \in [0, 1]$) and compute the area under the ROC curve.
+
+3\. Core evaluation criteria:
+
+-   Accuracy: Overall proportion of correct predictions ($\frac{TP + TN}{N}$). Acceptable baseline: $> 80\%$.
+
+-   Precision: Accuracy of positive purchase calls ($\frac{TP}{TP + FP}$).
+
+-   Recall / Sensitivity: Proportion of actual buyers successfully captured ($\frac{TP}{TP + FN}$).
+
+-   F1-Score: Harmonic balance between precision and recall ($2 \times \frac{\text{Precision} \times \text{Recall}}{\text{Precision} + \text{Recall}}$).
+
+-   ROC-AUC: Threshold-independent measure of discriminative power:
+
+    -   $0.7 \le \text{AUC} < 0.8$: Acceptable discrimination.
+
+    -   $0.8 \le \text{AUC} < 0.9$: Excellent discrimination.
+
+    -   $\text{AUC} \ge 0.9$: Outstanding discrimination.
+
+1.  *Định nghĩa lý thuyết: Đánh giá trong mẫu (in-sample evaluation) đề cập đến việc đánh giá hiệu suất dự đoán và độ phù hợp (goodness-of-fit) của mô hình trực tiếp trên chính tập dữ liệu đã dùng để ước lượng các tham số của nó. Trong mô hình hóa thống kê, phương pháp này đo lường mức độ hiệu quả của hàm hồi quy logistic regression đã khớp trong việc nắm bắt các quy luật dữ liệu nền tảng mà không làm tiêu hao kích thước mẫu cần thiết cho kiểm định giả thuyết.*
+
+2.  *Quy trình từng bước:*
+
+-   *Ước lượng xác suất: Tính toán các xác suất hậu nghiệm đã khớp* $\hat{p}_i = P(Y=1 \mid X_i) = \frac{1}{1 + e^{-(\beta_0 + \sum \beta_j X_{ij})}}$ *cho từng quan sát trong mẫu.*
+-   *Phân ngưỡng phân loại: Chuyển đổi các xác suất liên tục thành các lớp nhị phân bằng cách sử dụng một ngưỡng quyết định (thường là* $\tau = 0.5$*):* $\hat{Y}_i = 1$ *nếu* $\hat{p}_i \ge 0.5$*, ngược lại* $\hat{Y}_i = 0$*.*
+-   *Xây dựng ma trận nhầm lẫn (confusion matrix): Lập bảng chéo giữa kết quả thực tế (*$Y$*) và các lớp dự đoán (*$\hat{Y}$*) để thu được true positive (*$TP$*), true negative (*$TN$*), false positive (*$FP$*), và false negative (*$FN$*).*
+-   *Phân tách khả năng phân biệt (ROC-AUC): Vẽ biểu đồ tỷ lệ true positive so với tỷ lệ false positive trên tất cả các ngưỡng khả dĩ (*$\tau \in [0, 1]$*) và tính toán diện tích dưới đường cong ROC.*
+
+3.  *Các tiêu chí đánh giá cốt lõi:*
+
+-   *Độ chính xác (accuracy): Tỷ lệ chung của các dự đoán đúng (*$\frac{TP + TN}{N}$*). Mức cơ sở chấp nhận được:* $> 80\%$*.*
+-   *Độ chuẩn xác (precision): Độ chính xác của các dự đoán mua hàng dương tính (*$\frac{TP}{TP + FP}$*).*
+-   *Độ nhạy / khả năng thu hồi (recall / sensitivity): Tỷ lệ người mua thực tế được nhận diện thành công (*$\frac{TP}{TP + FN}$*).*
+-   *Điểm F1 (F1-score): Trung bình điều hòa cân bằng giữa precision và recall (*$2 \times \frac{\text{Precision} \times \text{Recall}}{\text{Precision} + \text{Recall}}$*).*
+-   *ROC-AUC: Thước đo khả năng phân biệt độc lập với ngưỡng:*
+-   $0.7 \le \text{AUC} < 0.8$*: Khả năng phân biệt chấp nhận được.*
+-   $0.8 \le \text{AUC} < 0.9$*: Khả năng phân biệt xuất sắc.*
+-   $\text{AUC} \ge 0.9$*: Khả năng phân biệt vượt trội.*
+
+```{r}
+
+
+# 1. Dự báo xác suất và nhãn trên toàn bộ tập df
+prob_all  <- predict(model_tier, type = "response")
+pred_all  <- factor(ifelse(prob_all >= 0.5, "Yes", "No"), levels = c("No", "Yes"))
+actual_all <- factor(df$Purchased, levels = c("No", "Yes"))
+
+# 2. Tạo Confusion Matrix
+cm_full <- confusionMatrix(data = pred_all, reference = actual_all, positive = "Yes")
+
+# 3. Trích xuất bảng 4 chỉ số hiệu năng
+metrics_df <- data.frame(
+  Metric = c("Accuracy", "Precision", "Recall (Sensitivity)", "F1-Score"),
+  Value  = round(c(
+    cm_full$overall["Accuracy"],
+    cm_full$byClass["Pos Pred Value"],
+    cm_full$byClass["Sensitivity"],
+    cm_full$byClass["F1"]
+  ), 4)
+)
+kable(metrics_df, caption = "In-Sample Model Performance Metrics")
+
+# 4. Tính diện tích dưới đường cong ROC (AUC-ROC)
+roc_full <- roc(actual_all, prob_all, levels = c("No", "Yes"))
+cat("In-Sample ROC-AUC Score:", round(auc(roc_full), 4), "\n")
+```
+
+-   Accuracy ($0.9125$ / $91.25\%$): The model correctly classifies $91.25\%$ of total observations across both buyers and non-buyers, demonstrating an exceptionally high overall fit on the dataset.
+
+-   Precision ($0.8803$ / $88.03\%$): Among all customers predicted by the model to purchase an SUV, $88.03\%$ actually completed the purchase. This reflects a very low false positive rate ($11.97\%$), meaning marketing campaigns targeting these predicted leads will experience minimal wasted spend.
+
+-   Recall / Sensitivity ($0.8741$ / $87.41\%$): The model successfully identifies and captures $87.41\%$ of all actual SUV buyers in the dataset, missing only $12.59\%$ (false negatives).
+
+-   F1-Score ($0.8772$ / $87.72\%$): The harmonic mean of precision and recall confirms robust, well-balanced predictive power without disproportionately favoring either precision or sensitivity.
+
+-   ROC-AUC Score ($0.9523$): An AUC of $0.9523$ falls well within the Outstanding Discrimination tier ($\ge 0.90$). It indicates a $95.23\%$ probability that a randomly chosen actual buyer will be assigned a higher predicted purchase probability than a randomly chosen non-buyer across all classification thresholds.
+
+-   *Accuracy (*$0.9125$ */* $91.25\%$*): Mô hình phân loại chính xác* $91.25\%$ *tổng số quan sát trên cả nhóm người mua và người không mua, thể hiện độ phù hợp tổng thể đặc biệt cao trên tập dữ liệu.*
+-   *Precision (*$0.8803$ */* $88.03\%$*): Trong số tất cả khách hàng được mô hình dự đoán sẽ mua xe SUV, có* $88.03\%$ *thực sự đã hoàn tất việc mua hàng. Điều này phản ánh tỷ lệ false positive rất thấp (*$11.97\%$*), đồng nghĩa với việc các chiến dịch tiếp thị nhắm vào các khách hàng tiềm năng được dự đoán này sẽ giảm thiểu tối đa lãng phí ngân sách.*
+-   *Recall / Sensitivity (*$0.8741$ */* $87.41\%$*): Mô hình nhận diện và nắm bắt thành công* $87.41\%$ *tổng số người mua xe SUV thực tế trong tập dữ liệu, chỉ bỏ sót* $12.59\%$ *(false negatives).*
+-   *F1-Score (*$0.8772$ */* $87.72\%$*): Trung bình điều hòa giữa precision và recall xác nhận khả năng dự đoán mạnh mẽ và cân bằng tốt mà không bị thiên lệch quá mức về precision hay sensitivity.*
+-   *ROC-AUC Score (*$0.9523$*): Điểm AUC đạt* $0.9523$ *nằm hoàn toàn trong ngưỡng phân biệt vượt trội (*$\ge 0.90$*). Nó biểu thị xác suất* $95.23\%$ *rằng một người mua thực tế được chọn ngẫu nhiên sẽ nhận được xác suất mua dự đoán cao hơn so với một người không mua được chọn ngẫu nhiên trên tất cả các ngưỡng phân loại.*
+
+# Propose an alternative model: Support vector machine (SVM)
+
+## Introduction SVM
+
+Theoretical foundation and working mechanism of support vector machine (SVM)
+
+Support vector machine (SVM) is a powerful, non-parametric supervised learning algorithm primarily used for classification and regression tasks. Unlike traditional statistical methods, SVM is rooted in statistical learning theory and geometric optimization rather than probabilistic distribution modeling.
+
+-   Working mechanism: The core objective of SVM is to identify an optimal decision boundary (a hyperplane) that separates distinct classes while maximizing the geometric margin—defined as the distance between the hyperplane and the closest data points from each class, known as support vectors. By maximizing this margin, SVM inherently minimizes the structural risk, resulting in strong generalization capability on unseen data.
+
+-   Non-linear handling via the kernel trick: When data is not linearly separable in the original input space (as observed with the complex relationship between income, age, and car purchasing), SVM applies a kernel function (such as the radial basis function - RBF). The kernel trick implicitly maps the input features into a higher-dimensional space where a linear separating hyperplane can be constructed, eliminating the need for manual feature transformations or binning.
+
+-   Freedom from parametric statistical assumptions: A key advantage of SVM over logistic regression is that it does not rely on strict statistical assumptions. SVM does not require:
+
+    -   Linearity in the logit (log-odds).
+
+    -   Absence of multicollinearity among predictors.
+
+    -   Multivariate normality of variables.
+
+    -   Homoscedasticity of error terms.
+
+-   Core practical requirement: While free from distributional assumptions, SVM relies heavily on feature scaling (standardization), as distance-based margin maximization is sensitive to discrepancies in measurement units and magnitudes across predictors.
+
+*Cơ sở lý thuyết và cơ chế hoạt động của support vector machine (SVM)*
+
+*Support vector machine (SVM) là một thuật toán học có giám sát phi tham số mạnh mẽ, chủ yếu được sử dụng cho các bài toán phân loại và hồi quy. Không giống như các phương pháp thống kê truyền thống, SVM bắt nguồn từ lý thuyết học thống kê và tối ưu hóa hình học thay vì mô hình hóa phân phối xác suất.*
+
+*Cơ chế hoạt động: Mục tiêu cốt lõi của SVM là xác định một ranh giới quyết định tối ưu (một siêu phẳng - hyperplane) phân tách các lớp riêng biệt đồng thời tối đa hóa lề hình học (geometric margin)—được định nghĩa là khoảng cách giữa siêu phẳng và các điểm dữ liệu gần nhất từ mỗi lớp, được gọi là các support vector. Bằng cách tối đa hóa lề này, SVM giảm thiểu rủi ro cấu trúc một cách tự nhiên, mang lại khả năng khái quát hóa mạnh mẽ trên dữ liệu chưa từng thấy.*
+
+*Xử lý phi tuyến tính thông qua kernel trick: Khi dữ liệu không thể phân tách tuyến tính trong không gian đầu vào ban đầu (như đã quan sát với mối quan hệ phức tạp giữa thu nhập, độ tuổi và việc mua xe), SVM áp dụng một hàm kernel (chẳng hạn như radial basis function - RBF). Kỹ thuật kernel trick ánh xạ ngầm các đặc trưng đầu vào vào một không gian nhiều chiều hơn, nơi có thể xây dựng một siêu phẳng phân tách tuyến tính, loại bỏ sự cần thiết của việc biến đổi đặc trưng thủ công hoặc chia nhóm dữ liệu.*
+
+*Không bị ràng buộc bởi các giả định thống kê tham số: Một ưu điểm chính của SVM so với logistic regression là nó không dựa vào các giả định thống kê nghiêm ngặt. SVM không yêu cầu:*
+
+-   *Tính tuyến tính theo logit (log-odds).*
+
+-   *Không có hiện tượng đa cộng tuyến giữa các biến dự đoán.*
+
+-   *Phân phối chuẩn đa biến của các biến số.*
+
+-   *Phương sai không đổi của các phần dư (homoscedasticity).*
+
+*Yêu cầu thực tiễn cốt lõi: Mặc dù không bị ràng buộc bởi các giả định phân phối, SVM phụ thuộc nhiều vào việc chuẩn hóa đặc trưng (standardization), vì việc tối đa hóa lề dựa trên khoảng cách rất nhạy cảm với sự chênh lệch về đơn vị đo lường và độ lớn giữa các biến dự đoán.*
+
+## Data preparation and train-test split
+
+```{r}
+df_svm <- df
+df_svm$Purchased <- as.factor(df_svm$Purchased)
+
+# 3. Chia tập Train/Test
+set.seed(42)
+train_index <- createDataPartition(df_svm$Purchased, p = 0.80, list = FALSE)
+train_data  <- df_svm[train_index, ]
+test_data   <- df_svm[-train_index, ]
+```
+
+## Model training
+
+```{r}
+# 4. Tinh chỉnh siêu tham số (Hyperparameter Tuning) - Cú pháp chuẩn
+set.seed(42)
+svm_tuned <- tune(
+  svm,
+  Purchased ~ Age + EstimatedSalary + Gender, # Không dùng train.x = khi dùng công thức formula
+  data = train_data,
+  kernel = "radial",
+  ranges = list(
+    cost = c(0.1, 1, 10, 100),
+    gamma = c(0.01, 0.1, 0.5, 1, 2)
+  ),
+  tunecontrol = tune.control(cross = 10),
+  scale = TRUE
+)
+
+# 5. Xem kết quả tối ưu
+summary(svm_tuned)
+best_model <- svm_tuned$best.model
+summary(best_model)
+```
+
+## Model evaluation on test set
+
+```{r}
+# 1. Generate discrete class predictions
+test_predictions <- predict(best_model, newdata = test_data)
+
+# 2. Confusion Matrix and classification metrics
+conf_matrix <- confusionMatrix(
+  data = test_predictions,
+  reference = test_data$Purchased,
+  positive = levels(test_data$Purchased)[2]
+)
+print(conf_matrix)
+
+# 3. Probability calibration and ROC-AUC analysis
+prob_model <- svm(
+  Purchased ~ Age + EstimatedSalary + Gender,
+  data = train_data,
+  kernel = "radial",
+  cost = best_model$cost,
+  gamma = best_model$gamma,
+  probability = TRUE,
+  scale = TRUE
+)
+
+pred_probabilities <- predict(prob_model, newdata = test_data, probability = TRUE)
+pos_class <- levels(test_data$Purchased)[2]
+prob_vector <- attr(pred_probabilities, "probabilities")[, pos_class]
+
+# Compute and plot ROC curve
+roc_curve <- roc(test_data$Purchased, prob_vector)
+cat("Test Set ROC-AUC Score:", round(auc(roc_curve), 4), "\n")
+```
+
+**1.** Overall Performance Metrics:
+
+-   Accuracy (0.9241 / 92.41%): The model correctly predicts 92.41% of cases in the test set (95% CI: [84.20%, 97.16%]). The $p$-value ($8.595 \times 10^{-9}$) confirms that accuracy is statistically significantly superior to the No Information Rate (NIR = 64.56%).
+
+-   Cohen's Kappa (0.8392): Indicates "almost perfect" agreement beyond chance ($\text{Kappa} > 0.80$), confirming strong stability across both classes.
+
+-   ROC-AUC (0.9443): Outstanding discriminative ability, meaning there is a 94.43% probability that the model assigns a higher purchase likelihood to an actual buyer than to a non-buyer.
+
+2\. Detailed Classification Diagnostics (Positive Class = 'Yes'):
+
+-   Sensitivity / Recall (0.9643 / 96.43%): The model correctly detected 27 out of 28 actual buyers, resulting in an exceptionally low false negative rate (only 1 buyer missed).
+
+-   Specificity (0.9020 / 90.20%): The model correctly identified 46 out of 51 non-buyers, maintaining a low false alarm rate (5 false positives).
+
+-   Positive Predictive Value / Precision (0.8438 / 84.38%): When the model predicts a customer will purchase an SUV, it is correct 84.38% of the time.
+
+-   Negative Predictive Value (0.9787 / 97.87%): When the model predicts a customer will not buy, it is reliable 97.87% of the time.
+
+-   McNemar's Test ($p = 0.2207 > 0.05$): Confirms no significant asymmetry or marginal bias between false positives and false negatives.
+
+1.  *Các chỉ số hiệu suất tổng thể:*
+
+-   *Accuracy (*$0.9241$ */* $92.41\%$*): Mô hình dự đoán chính xác* $92.41\%$ *các trường hợp trong tập kiểm tra (khoảng tin cậy 95% CI:* $[84.20\%, 97.16\%]$*). Giá trị* $p$ *(*$8.595 \times 10^{-9}$*) xác nhận rằng độ chính xác vượt trội hơn có ý nghĩa thống kê so với No Information Rate (NIR =* $64.56\%$*).*
+-   *Cohen's Kappa (*$0.8392$*): Biểu thị mức độ đồng thuận "gần như hoàn hảo" vượt trên yếu tố ngẫu nhiên (*$\text{Kappa} > 0.80$*), xác nhận tính ổn định mạnh mẽ trên cả hai lớp.*
+-   *ROC-AUC (*$0.9443$*): Khả năng phân biệt vượt trội, đồng nghĩa với việc có xác suất* $94.43\%$ *mô hình sẽ gán khả năng mua hàng cho một người mua thực tế cao hơn so với một người không mua.*
+
+2.  *Chẩn đoán phân loại chi tiết (Positive Class = 'Yes'):*
+
+-   *Sensitivity / Recall (*$0.9643$ */* $96.43\%$*): Mô hình đã phát hiện chính xác 27 trên 28 người mua thực tế, mang lại tỷ lệ false negative đặc biệt thấp (chỉ bỏ sót 1 người mua).*
+-   *Specificity (*$0.9020$ */* $90.20\%$*): Mô hình đã xác định chính xác 46 trên 51 người không mua, duy trì tỷ lệ cảnh báo sai ở mức thấp (5 trường hợp false positive).*
+-   *Positive Predictive Value / Precision (*$0.8438$ */* $84.38\%$*): Khi mô hình dự đoán một khách hàng sẽ mua xe SUV, nó chính xác* $84.38\%$ *số lần.*
+-   *Negative Predictive Value (*$0.9787$ */* $97.87\%$*): Khi mô hình dự đoán một khách hàng sẽ không mua, kết quả này đáng tin cậy* $97.87\%$ *số lần.*
+-   *McNemar's Test (*$p = 0.2207 > 0.05$*): Xác nhận không có sự bất đối xứng đáng kể hoặc độ chệch biên giữa các trường hợp false positive và false negative.*
+
+# Model Comparison: Logistic Regression (Binned) vs. SVM (RBF Kernel)
+
+```{r}
+# Model Comparison: Logistic Regression (Binned) vs. SVM (RBF Kernel)
+
+
+
+# ==========================================
+# 1. Prepare Data & Split Train/Test (80/20)
+# ==========================================
+set.seed(42)
+
+df_clean <- df %>%
+  mutate(
+    # Binned Salary Tier for Logistic Regression
+    Salary_Tier = case_when(
+      EstimatedSalary < 45000 ~ "Low",
+      EstimatedSalary >= 45000 & EstimatedSalary <= 90000 ~ "Medium",
+      EstimatedSalary > 90000 ~ "High"
+    ),
+    Salary_Tier = factor(Salary_Tier, levels = c("Low", "Medium", "High")),
+    Purchased = factor(Purchased, levels = c("No", "Yes"))
+  )
+
+train_idx <- createDataPartition(df_clean$Purchased, p = 0.8, list = FALSE)
+train_data <- df_clean[train_idx, ]
+test_data  <- df_clean[-train_idx, ]
+
+# ==========================================
+# 2. Train Models
+# ==========================================
+# Model 1: Logistic Regression with Discretized Salary
+model_logit <- glm(
+  Purchased ~ Age + Salary_Tier + Gender,
+  data = train_data,
+  family = binomial
+)
+
+# Model 2: SVM with RBF Kernel (with probability enabled & feature scaling)
+model_svm <- svm(
+  Purchased ~ Age + EstimatedSalary + Gender,
+  data = train_data,
+  type = "C-classification",
+  kernel = "radial",
+  cost = 1,
+  gamma = 0.5,
+  probability = TRUE,
+  scale = TRUE
+)
+
+# ==========================================
+# 3. Predict on Test Set
+# ==========================================
+# Logistic Regression Predictions
+prob_logit <- predict(model_logit, newdata = test_data, type = "response")
+pred_logit <- factor(ifelse(prob_logit > 0.5, "Yes", "No"), levels = c("No", "Yes"))
+
+# SVM Predictions
+svm_eval <- predict(model_svm, newdata = test_data, probability = TRUE)
+prob_svm <- attr(svm_eval, "probabilities")[, "Yes"]
+pred_svm <- factor(svm_eval, levels = c("No", "Yes"))
+
+# ==========================================
+# 4. Confusion Matrices & Metrics Extraction
+# ==========================================
+cm_logit <- confusionMatrix(pred_logit, test_data$Purchased, positive = "Yes")
+cm_svm   <- confusionMatrix(pred_svm, test_data$Purchased, positive = "Yes")
+
+roc_logit <- roc(test_data$Purchased, prob_logit, levels = c("No", "Yes"), direction = "<")
+roc_svm   <- roc(test_data$Purchased, prob_svm, levels = c("No", "Yes"), direction = "<")
+
+comparison_df <- data.frame(
+  Metric = c("Accuracy", "Sensitivity (Recall)", "Specificity", "Precision (PPV)", "F1-Score", "ROC-AUC"),
+  Logistic_Regression = c(
+    round(cm_logit$overall["Accuracy"], 4),
+    round(cm_logit$byClass["Sensitivity"], 4),
+    round(cm_logit$byClass["Specificity"], 4),
+    round(cm_logit$byClass["Pos Pred Value"], 4),
+    round(cm_logit$byClass["F1"], 4),
+    round(auc(roc_logit), 4)
+  ),
+  SVM_RBF = c(
+    round(cm_svm$overall["Accuracy"], 4),
+    round(cm_svm$byClass["Sensitivity"], 4),
+    round(cm_svm$byClass["Specificity"], 4),
+    round(cm_svm$byClass["Pos Pred Value"], 4),
+    round(cm_svm$byClass["F1"], 4),
+    round(auc(roc_svm), 4)
+  )
+)
+
+kable(comparison_df, caption = "Performance Comparison: Logistic Regression vs. SVM (RBF)")
+
+# ==========================================
+# 5. ROC Curves Overlay
+# ==========================================
+plot(roc_svm, col = "#e74c3c", lwd = 3, main = "ROC Curve Comparison (Test Set)")
+plot(roc_logit, col = "#3498db", lwd = 2, lty = 2, add = TRUE)
+legend(
+  "bottomright",
+  legend = c(
+    paste0("SVM (AUC = ", round(auc(roc_svm), 4), ")"),
+    paste0("Logistic Reg (AUC = ", round(auc(roc_logit), 4), ")")
+  ),
+  col = c("#e74c3c", "#3498db"),
+  lwd = c(3, 2),
+  lty = c(1, 2)
+)
+```
+
+**1.** Performance Metrics Analysis:
+
+-   Superior Accuracy & F1-Score: SVM with an RBF kernel outperforms Logistic Regression, achieving an Accuracy of 92.41% (vs. 88.61%) and an F1-Score of 0.9000 (vs. 0.8421).
+
+-   Significant Lift in Recall (Sensitivity): SVM achieves a Recall of 96.43%, an increase of +10.72% compared to Logistic Regression (85.71%). In a vehicle marketing campaign, minimizing false negatives ensures almost no prospective buyer is missed.
+
+-   Balanced Specificity: SVM maintains the same high Specificity of 90.20% without elevating false positive alarms.
+
+2\. Visual Analysis of ROC Curves:
+
+-   The ROC plot demonstrates that the red curve (SVM, AUC = 0.9450) encompasses and dominates the dashed blue curve (Logistic Regression, AUC = 0.9405), particularly at high Specificity levels (between 0.85 and 0.95).
+
+-   At high Specificity (\~0.90), SVM immediately achieves a Sensitivity above 0.95, whereas Logistic Regression achieves approximately 0.85, confirming SVM's superior discriminative capability across classification thresholds.
+
+3\. Practical Recommendation:
+
+-   Deploy SVM (RBF) for automated targeting systems and sales lead qualification to maximize customer conversion.
+
+-   Use Logistic Regression for statistical reporting and econometric insights to provide direct Odds Ratios to business stakeholders.
+
+1.  *Phân tích các chỉ số hiệu suất:*
+
+-   *Độ chính xác và điểm F1 vượt trội: SVM với kernel RBF vượt trội hơn Logistic Regression, đạt Accuracy là* $92.41\%$ *(so với* $88.61\%$*) và F1-Score là* $0.9000$ *(so với* $0.8421$*).*
+-   *Sự gia tăng đáng kể về Recall (Sensitivity): SVM đạt Recall là* $96.43\%$*, tăng* $+10.72\%$ *so với Logistic Regression (*$85.71\%$*). Trong một chiến dịch tiếp thị xe, việc giảm thiểu false negatives đảm bảo hầu như không bỏ sót bất kỳ khách hàng tiềm năng nào.*
+-   *Specificity cân bằng: SVM duy trì cùng mức Specificity cao là* $90.20\%$ *mà không làm gia tăng các cảnh báo sai (false positives).*
+
+2.  *Phân tích trực quan các đường cong ROC:*
+
+-   *Biểu đồ ROC chứng minh rằng đường màu đỏ (SVM,* $\text{AUC} = 0.9450$*) bao trùm và chiếm ưu thế hơn so với đường nét đứt màu xanh lam (Logistic Regression,* $\text{AUC} = 0.9405$*), đặc biệt ở các mức Specificity cao (từ* $0.85$ *đến* $0.95$*).*
+-   *Tại mức Specificity cao (*$\sim 0.90$*), SVM đạt ngay Sensitivity trên* $0.95$*, trong khi Logistic Regression chỉ đạt khoảng* $0.85$*, xác nhận khả năng phân biệt vượt trội của SVM trên các ngưỡng phân loại.*
+
+3.  *Đề xuất thực tiễn:*
+
+-   *Triển khai SVM (RBF) cho các hệ thống nhắm mục tiêu tự động và phân loại khách hàng tiềm năng nhằm tối đa hóa tỷ lệ chuyển đổi khách hàng.*
+-   *Sử dụng Logistic Regression cho các báo cáo thống kê và phân tích kinh tế lượng để cung cấp trực tiếp các tỷ số chênh (Odds Ratios) cho các bên liên quan trong doanh nghiệp.*
+
+# **Strategic model selection and business implications**
+
+The ultimate choice between logistic regression and support vector machine fundamentally hinges on the strategic priorities and operational requirements of the business:
+
+-   When explainability is paramount (logistic regression): If the primary objective is strategic planning, econometric reporting, or presenting to executive leadership and stakeholders, logistic regression remains the optimal choice. It operates as a white-box statistical model that provides explicit, mathematically interpretable coefficients and odds ratios. This transparency allows decision-makers to quantify the exact marginal impact of each demographic factor—such as the precise increase in purchase likelihood associated with each additional year of age or movement into a higher income tier—thereby formulating clear customer persona profiles and long-term marketing strategies.
+
+-   When predictive performance drives the bottom line (SVM with RBF kernel): If the goal shifts toward operational execution, such as powering automated real-time ad targeting, CRM scoring engines, or lead generation systems, SVM is distinctly superior. By sacrificing parameter-level interpretability in favor of a complex non-linear decision boundary, SVM maximizes predictive power—delivering a 92.41% accuracy and an outstanding 96.43% recall. In practical terms, this high recall ensures that marketing campaigns capture virtually every high-intent buyer, minimizing missed revenue opportunities without inflating marketing costs on unqualified leads.
+
+*Sự lựa chọn cuối cùng giữa logistic regression và support vector machine về cơ bản phụ thuộc vào các ưu tiên chiến lược và yêu cầu vận hành của doanh nghiệp:*
+
+-   *Khi khả năng giải thích là tối quan trọng (logistic regression): Nếu mục tiêu chính là lập kế hoạch chiến lược, báo cáo kinh tế lượng hoặc trình bày trước ban lãnh đạo và các bên liên quan, logistic regression vẫn là sự lựa chọn tối ưu. Mô hình này hoạt động như một mô hình thống kê hộp trắng (white-box), cung cấp các hệ số và tỷ số chênh (odds ratios) tường minh và có thể diễn giải được về mặt toán học. Sự minh bạch này cho phép những người ra quyết định định lượng chính xác tác động cận biên của từng yếu tố nhân khẩu học—chẳng hạn như mức tăng cụ thể về khả năng mua hàng tương ứng với mỗi năm tuổi tăng thêm hoặc khi chuyển sang một phân khúc thu nhập cao hơn—từ đó xây dựng chân dung khách hàng rõ ràng và các chiến lược tiếp thị dài hạn.*
+
+-   *Khi hiệu suất dự đoán thúc đẩy lợi nhuận cốt lõi (SVM với kernel RBF): Nếu mục tiêu chuyển dịch sang thực thi vận hành, chẳng hạn như vận hành các hệ thống nhắm mục tiêu quảng cáo tự động theo thời gian thực, công cụ chấm điểm CRM hoặc hệ thống tìm kiếm khách hàng tiềm năng, SVM vượt trội hơn rõ rệt. Bằng việc đánh đổi khả năng diễn giải ở cấp độ tham số để lấy một ranh giới quyết định phi tuyến tính phức tạp, SVM tối đa hóa sức mạnh dự đoán—đạt độ chính xác* $92.41\%$ *và độ nhạy (recall) vượt trội* $96.43\%$*. Về mặt thực tiễn, độ nhạy cao này đảm bảo rằng các chiến dịch tiếp thị nắm bắt được hầu hết mọi người mua có ý định cao, giảm thiểu các cơ hội doanh thu bị bỏ lỡ mà không làm tăng chi phí tiếp thị cho các tệp khách hàng không đạt yêu cầu.*
